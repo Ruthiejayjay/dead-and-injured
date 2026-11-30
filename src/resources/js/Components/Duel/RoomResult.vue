@@ -14,8 +14,10 @@
                     <p class="text-sm text-[#1a3a4a]/50">
                         {{
                             result.won
-                                ? opponent.name +
-                                  " couldn't crack your code in time."
+                                ? playAgainRoute === "race.index"
+                                    ? "You cracked the code first!"
+                                    : (opponent?.name ?? "Your opponent") +
+                                      " couldn't crack your code in time."
                                 : result.winner_name +
                                   " cracked the code in " +
                                   result.winner_guesses +
@@ -53,7 +55,9 @@
                 </div>
 
                 <div class="flex flex-col gap-3">
-                    <PrimaryButton href="/duel">Play Again</PrimaryButton>
+                    <PrimaryButton :href="route(playAgainRoute)"
+                        >Play Again</PrimaryButton
+                    >
                     <OutlineButton href="/">Home</OutlineButton>
                 </div>
             </GameCard>
@@ -69,8 +73,9 @@ import OutlineButton from "@/Components/OutlineButton.vue";
 
 defineProps({
     result: { type: Object, required: true },
-    opponent: { type: Object, required: true },
+    opponent: { type: Object, default: null },
     elapsedMs: { type: Number, required: true },
     guessesCount: { type: Number, required: true },
+    playAgainRoute: { type: String, default: "duel.index" },
 });
 </script>
