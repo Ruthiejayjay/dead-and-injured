@@ -61,8 +61,9 @@ class GrandPrixController extends Controller
     public function join(JoinRoomRequest $request)
     {
         $sessionId = session()->getId();
+        $sessionPlayerId = session('player_id');
 
-        $result = DB::transaction(function () use ($request, $sessionId) {
+        $result = DB::transaction(function () use ($request, $sessionId, $sessionPlayerId) {
             $room = Room::where('code', $request->code)
                 ->where('mode', 'grand_prix')
                 ->lockForUpdate()
@@ -72,7 +73,14 @@ class GrandPrixController extends Controller
                 return ['error' => 'Room not found.'];
             }
 
-            $existing = $room->players()->where('session_id', $sessionId)->first();
+            $existing = $room->players()
+                ->where(function ($query) use ($sessionId, $sessionPlayerId) {
+                    $query->where('session_id', $sessionId);
+                    if ($sessionPlayerId) {
+                        $query->orWhere('id', $sessionPlayerId);
+                    }
+                })
+                ->first();
             if ($existing) {
                 return ['room' => $room, 'player' => $existing, 'rejoined' => true];
             }
