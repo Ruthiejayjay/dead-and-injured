@@ -37,7 +37,7 @@
                         v-model="form.max_players"
                         label="Tournament Players"
                         :min="2"
-                        :max="20"
+                        :max="10"
                         :step="1"
                     />
 
@@ -45,7 +45,7 @@
                         v-model="form.total_rounds"
                         label="Total Rounds"
                         :min="1"
-                        :max="20"
+                        :max="10"
                         :step="1"
                     />
 
@@ -76,6 +76,18 @@
                         class="text-xs text-[#8b1a2f] font-semibold pl-1"
                     >
                         {{ form.errors.total_rounds }}
+                    </p>
+                    <p
+                        v-if="form.errors.max_guesses"
+                        class="text-xs text-[#8b1a2f] font-semibold pl-1"
+                    >
+                        {{ form.errors.max_guesses }}
+                    </p>
+                    <p
+                        v-if="form.errors.time_limit"
+                        class="text-xs text-[#8b1a2f] font-semibold pl-1"
+                    >
+                        {{ form.errors.time_limit }}
                     </p>
 
                     <PrimaryButton

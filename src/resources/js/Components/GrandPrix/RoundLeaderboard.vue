@@ -80,9 +80,10 @@
         <!-- Host advances, others wait -->
         <PrimaryButton
             v-if="isHost && !isLastRound"
+            :disabled="starting"
             @click="$emit('next-round')"
         >
-            Start Round {{ roundNumber + 1 }}
+            {{ starting ? "Starting..." : `Start Round ${roundNumber + 1}` }}
         </PrimaryButton>
         <div
             v-else-if="!isHost && !isLastRound"
@@ -109,6 +110,7 @@ const props = defineProps({
     playerId: { type: Number, required: true },
     isHost: { type: Boolean, default: false },
     isLastRound: { type: Boolean, default: false },
+    starting: { type: Boolean, default: false },
 });
 defineEmits(["next-round"]);
 

@@ -37,7 +37,7 @@
                 :result="gameResult"
                 :opponent="opponent"
                 :elapsed-ms="elapsedMs"
-                :guesses-count="history.length"
+                :guesses-count="playerGuesses"
             />
         </div>
     </div>
@@ -56,18 +56,29 @@ const props = defineProps({
     room: Object,
     player: Object,
     opponent: Object,
+    result: { type: Object, default: null },
 });
 
-const room = ref(props.room);
-const player = ref(props.player);
-const opponent = ref(props.opponent);
+const room = ref({ ...props.room });
+const player = ref({ ...props.player });
+const opponent = ref(props.opponent ? { ...props.opponent } : null);
 const paused = ref(false);
 
-const elapsedMs = ref(0);
-const opponentGuesses = ref(0);
+function computeInitialElapsedMs(roomData) {
+    if (!roomData?.started_at) return 0;
+    const start = new Date(roomData.started_at).getTime();
+    const end = roomData.finished_at
+        ? new Date(roomData.finished_at).getTime()
+        : Date.now();
+    return Math.max(0, end - start);
+}
+
+const elapsedMs = ref(computeInitialElapsedMs(props.room));
+const opponentGuesses = ref(props.opponent?.guesses_count ?? 0);
+const playerGuesses = ref(props.player?.guesses_count ?? 0);
 const history = ref([]);
 const submitting = ref(false);
-const gameResult = ref(null);
+const gameResult = ref(props.result ?? null);
 let timerInterval = null;
 let channel = null;
 let pollInterval = null;
@@ -111,16 +122,20 @@ function startPolling() {
                 route("duel.status", room.value.code),
             );
 
-            // ← add it here
             if (data.opponent_guesses !== undefined) {
                 opponentGuesses.value = data.opponent_guesses;
             }
 
+            if (data.opponent) {
+                opponent.value = data.opponent;
+            }
+
+            if (data.player_ready !== undefined) {
+                player.value.ready = data.player_ready;
+            }
+
             if (data.status !== room.value.status) {
                 room.value.status = data.status;
-                if (data.opponent) opponent.value = data.opponent;
-                if (data.player_ready !== undefined)
-                    player.value.ready = data.player_ready;
                 if (data.status === "playing") {
                     startTimer();
                 }
@@ -161,8 +176,11 @@ async function submitGuess(guess) {
             dead: data.dead,
             injured: data.injured,
         });
+        playerGuesses.value = data.guesses_count ?? playerGuesses.value + 1;
         if (data.won) {
             stopTimer();
+            stopPolling();
+            room.value.status = "finished";
             gameResult.value = { won: true };
         }
     } finally {
@@ -184,32 +202,34 @@ onMounted(() => {
 
     channel = window.Echo.channel(`room.${room.value.code}`);
 
-    channel.listen(".PlayerJoined", (e) => {
+    channel.listen("PlayerJoined", (e) => {
         opponent.value = e.player;
         room.value.status = e.room_status;
         startPolling();
     });
 
-    channel.listen(".PlayerReady", (e) => {
+    channel.listen("PlayerReady", (e) => {
         if (opponent.value && e.player_id === opponent.value.id) {
             opponent.value.ready = true;
         }
     });
 
-    channel.listen(".GameStarted", () => {
+    channel.listen("GameStarted", () => {
         room.value.status = "playing";
         startTimer();
         startPolling();
     });
 
-    channel.listen(".GuessMade", (e) => {
+    channel.listen("GuessMade", (e) => {
         if (e.player_id !== player.value.id) {
             opponentGuesses.value = e.guesses_count;
         }
     });
 
-    channel.listen(".GameFinished", (e) => {
+    channel.listen("GameFinished", (e) => {
         stopTimer();
+        stopPolling();
+        room.value.status = "finished";
         const iWon = e.winner_id === player.value.id;
         gameResult.value = {
             won: iWon,
@@ -227,5 +247,6 @@ onUnmounted(() => {
     channel?.stopListening("GameStarted");
     channel?.stopListening("GuessMade");
     channel?.stopListening("GameFinished");
+    window.Echo.leaveChannel(`room.${room.value.code}`);
 });
 </script>
