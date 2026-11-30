@@ -3,7 +3,7 @@
         class="min-h-screen flex flex-col items-center justify-center bg-[#dce9f0] px-4"
     >
         <div class="w-full max-w-md space-y-8">
-            <BlackLink href="/multiplayer" />
+            <BackLink href="/multiplayer" />
             <div class="text-center">
                 <h2
                     class="text-3xl font-black tracking-widest uppercase text-[#1a3a4a]"
@@ -14,7 +14,7 @@
             </div>
             <GameCard>
                 <h3
-                    class="text-lg font-black tracking-wider uppercase text=[#1a3a4a] mb-6"
+                    class="text-lg font-black tracking-wider uppercase text-[#1a3a4a] mb-6"
                 >
                     Create a Tournament
                 </h3>

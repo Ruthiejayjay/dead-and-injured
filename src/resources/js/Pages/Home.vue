@@ -8,7 +8,7 @@
             <!-- Logo -->
             <div class="flex flex-col items-center gap-4">
                 <img
-                    :src="logoImage"
+                    src="/images/logo.png"
                     alt="Dead & Injured"
                     class="w-36 h-36 object-contain"
                 />
@@ -61,7 +61,6 @@
 import { ref } from "vue";
 import { Link } from "@inertiajs/vue3";
 import HowToPlayModal from "@/Components/HowToPlayModal.vue";
-import logoImage from "/public/images/logo.png";
 
 const showModal = ref(false);
 </script>

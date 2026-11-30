@@ -135,8 +135,8 @@
 
 <script setup>
 import { ref, onMounted } from "vue";
-import HistoryEntry from "@/components/HistoryEntry.vue";
-import RoundTimer from "@/components/GrandPrix/RoundTimer.vue";
+import HistoryEntry from "@/Components/HistoryEntry.vue";
+import RoundTimer from "@/Components/GrandPrix/RoundTimer.vue";
 
 const props = defineProps({
     currentRound: { type: Number, required: true },

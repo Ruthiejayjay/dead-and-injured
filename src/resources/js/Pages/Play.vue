@@ -5,7 +5,7 @@
         <div class="w-full max-w-md space-y-6 sm:space-y-8 md:space-y-10">
             <!-- Back -->
             <div class="flex items-center justify-between">
-                <BackLink href="/play" />
+                <BackLink href="/" />
             </div>
             <div class="text-center">
                 <h2
@@ -94,17 +94,8 @@
 </template>
 
 <script setup>
-import { ref } from "vue";
-import { Link, router } from "@inertiajs/vue3";
 import GameCard from "../Components/GameCard.vue";
 import PrimaryButton from "../Components/PrimaryButton.vue";
 import JoinGameForm from "../Components/JoinGameForm.vue";
 import BackLink from "../Components/BackLink.vue";
-
-const gameCode = ref("");
-
-function joinGame() {
-    if (!gameCode.value) return;
-    router.visit(`/game/join/${gameCode.value}`);
-}
 </script>
