@@ -23,7 +23,7 @@ class CreateRoomRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'player_name' => 'required|string|max:25',
+            'player_name' => 'required|string|max:20',
         ];
     }
 }

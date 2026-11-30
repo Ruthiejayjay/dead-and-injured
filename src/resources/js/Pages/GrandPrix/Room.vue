@@ -71,6 +71,7 @@
                 :player-id="player.id"
                 :is-host="player.is_host"
                 :is-last-round="currentLeaderboard.is_last_round"
+                :starting="starting"
                 @next-round="startNextRound"
             />
 
@@ -115,30 +116,33 @@ const props = defineProps({
     room: Object,
     player: Object,
     players: Array,
+    roundState: { type: Object, default: null },
+    leaderboard: { type: Object, default: null },
+    finalStandings: { type: Array, default: null },
 })
 
 // ── State ──────────────────────────────────────────────────
-const room = ref(props.room)
-const player = ref(props.player)
-const players = ref(props.players)
+const room = ref({ ...props.room })
+const player = ref({ ...props.player })
+const players = ref([...props.players])
 
 const copied = ref(false)
 const starting = ref(false)
 const submitting = ref(false)
-const solved = ref(false)
-const maxGuessesReached = ref(false)
-const guessesUsed = ref(0)
-const roundScore = ref(0)
+const solved = ref(props.roundState?.solved ?? false)
+const maxGuessesReached = ref(props.roundState?.max_guesses_reached ?? false)
+const guessesUsed = ref(props.roundState?.guesses_used ?? 0)
+const roundScore = ref(props.roundState?.score ?? 0)
 const history = ref([])
-const roundStartedAt = ref(null)
-const showLeaderboard = ref(false)
-const tournamentFinished = ref(false)
-const currentLeaderboard = ref(null)
-const finalStandings = ref([])
+const roundStartedAt = ref(props.roundState?.started_at ?? null)
+const showLeaderboard = ref(Boolean(props.leaderboard))
+const tournamentFinished = ref(props.room?.status === 'finished' && Boolean(props.finalStandings))
+const currentLeaderboard = ref(props.leaderboard ?? null)
+const finalStandings = ref(props.finalStandings ?? [])
 
 // Track what we've already shown to avoid duplicate transitions
-const lastShownRound = ref(0)
-const lastShownLeaderboardRound = ref(0)
+const lastShownRound = ref(props.roundState?.round_number ?? 0)
+const lastShownLeaderboardRound = ref(props.leaderboard?.round_number ?? 0)
 
 let channel = null
 let pollInterval = null
@@ -195,9 +199,13 @@ async function startTournament() {
 }
 
 async function startNextRound() {
+    if (starting.value) return
+    starting.value = true
     try {
         await axios.post(route('grand-prix.start', room.value.code))
-    } catch (e) {}
+    } catch (e) {
+        starting.value = false
+    }
 }
 
 async function submitGuess(guess) {
@@ -218,12 +226,14 @@ async function submitGuess(guess) {
 }
 
 async function onTimeExpired() {
-    if (solved.value || maxGuessesReached.value) return
-    maxGuessesReached.value = true
+    if (showLeaderboard.value || tournamentFinished.value) return
+    if (!solved.value && !maxGuessesReached.value) {
+        maxGuessesReached.value = true
+    }
     try {
         await axios.post(route('grand-prix.finish-round', room.value.code))
     } catch (e) {
-        // 422 = already finished, that's fine
+        // 403/422 = already finished or server clock slightly behind (polling will catch up)
     }
 }
 
@@ -251,7 +261,7 @@ function startPolling() {
             }
 
             // Priority 3: New round started
-            if (data.status === 'playing' && data.round_started_at) {
+            if (data.status === 'playing' && data.round_status === 'playing' && data.round_started_at) {
                 // Only transition if it's a genuinely new round or we haven't loaded this round yet
                 const isNewRound = data.current_round !== room.value.current_round
                 const notLoaded = !roundStartedAt.value && !showLeaderboard.value
@@ -276,21 +286,23 @@ function stopPolling() {
 
 // ── Broadcasting ───────────────────────────────────────────
 onMounted(() => {
-    startPolling()
+    if (!tournamentFinished.value) {
+        startPolling()
+    }
 
     channel = window.Echo.channel(`room.${room.value.code}`)
 
-    channel.listen('.PlayerJoined', (e) => {
+    channel.listen('PlayerJoined', (e) => {
         if (!players.value.find(p => p.id === e.player.id)) {
             players.value.push(e.player)
         }
     })
 
-    channel.listen('.RoundStarted', (e) => {
+    channel.listen('RoundStarted', (e) => {
         applyRoundStart(e.round_number, e.started_at)
     })
 
-    channel.listen('.RoundFinished', (e) => {
+    channel.listen('RoundFinished', (e) => {
         applyLeaderboard({
             round_number: e.round_number,
             total_rounds: e.total_rounds,
@@ -300,16 +312,17 @@ onMounted(() => {
         })
     })
 
-    channel.listen('.TournamentFinished', (e) => {
+    channel.listen('TournamentFinished', (e) => {
         applyTournamentFinished(e.final_standings)
     })
 })
 
 onUnmounted(() => {
     stopPolling()
-    channel?.stopListening('.PlayerJoined')
-    channel?.stopListening('.RoundStarted')
-    channel?.stopListening('.RoundFinished')
-    channel?.stopListening('.TournamentFinished')
+    channel?.stopListening('PlayerJoined')
+    channel?.stopListening('RoundStarted')
+    channel?.stopListening('RoundFinished')
+    channel?.stopListening('TournamentFinished')
+    window.Echo.leaveChannel(`room.${room.value.code}`)
 })
 </script>

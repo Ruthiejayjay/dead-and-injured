@@ -42,7 +42,7 @@ class PlayerJoined implements ShouldBroadcast
                 'name' => $this->player->player_name,
                 'ready' => $this->player->ready,
             ],
-            'room_status' => 'setting_codes'
+            'room_status' => $this->room->status,
         ];
     }
 }

@@ -7,11 +7,13 @@ use App\Events\RoundFinished;
 use App\Events\RoundStarted;
 use App\Events\TournamentFinished;
 use App\Http\Requests\CreateRoomRequest;
+use App\Http\Requests\JoinRoomRequest;
 use App\Models\GrandPrixRound;
 use App\Models\GrandPrixRoundPlayer;
 use App\Models\Room;
 use App\Models\RoomPlayer;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 
@@ -56,36 +58,59 @@ class GrandPrixController extends Controller
         return redirect()->route('grand-prix.room', $room->code);
     }
 
-    public function join(Request $request)
+    public function join(JoinRoomRequest $request)
     {
-        $room = Room::where('code', $request->code)
-            ->where('mode', 'grand_prix')
-            ->firstOrFail();
+        $sessionId = session()->getId();
 
-        if ($room->isFull()) {
-            return back()->withErrors(['code' => 'This room is already full.']);
+        $result = DB::transaction(function () use ($request, $sessionId) {
+            $room = Room::where('code', $request->code)
+                ->where('mode', 'grand_prix')
+                ->lockForUpdate()
+                ->first();
+
+            if (!$room) {
+                return ['error' => 'Room not found.'];
+            }
+
+            $existing = $room->players()->where('session_id', $sessionId)->first();
+            if ($existing) {
+                return ['room' => $room, 'player' => $existing, 'rejoined' => true];
+            }
+
+            if ($room->isFull()) {
+                return ['error' => 'This room is already full.'];
+            }
+
+            if ($room->status !== 'waiting') {
+                return ['error' => 'This tournament has already started.'];
+            }
+
+            $player = RoomPlayer::create([
+                'room_id' => $room->id,
+                'player_name' => $request->player_name,
+                'session_id' => $sessionId,
+                'is_host' => false,
+            ]);
+
+            return ['room' => $room, 'player' => $player, 'rejoined' => false];
+        });
+
+        if (isset($result['error'])) {
+            return back()->withErrors(['code' => $result['error']]);
         }
-
-        if ($room->status !== 'waiting') {
-            return back()->withErrors(['code' => 'This tournament has already started.']);
-        }
-
-        $player = RoomPlayer::create([
-            'room_id' => $room->id,
-            'player_name' => $request->player_name,
-            'session_id' => session()->getId(),
-            'is_host' => false,
-        ]);
 
         session([
-            'room_code' => $room->code,
-            'player_id' => $player->id,
+            'room_code' => $result['room']->code,
+            'player_id' => $result['player']->id,
         ]);
 
-        broadcast(new PlayerJoined($room, $player))->toOthers();
+        if (!$result['rejoined']) {
+            broadcast(new PlayerJoined($result['room'], $result['player']))->toOthers();
+        }
 
-        return redirect()->route('grand-prix.room', $room->code);
+        return redirect()->route('grand-prix.room', $result['room']->code);
     }
+
     public function room(string $code)
     {
         $room = Room::where('code', $code)
@@ -99,6 +124,39 @@ class GrandPrixController extends Controller
         if (!$player) {
             return redirect()->route('grand-prix.index');
         }
+
+        $round = $room->currentRound();
+        $roundState = null;
+        $leaderboard = null;
+
+        if ($round && $round->status === 'playing') {
+            $roundPlayer = GrandPrixRoundPlayer::where('round_id', $round->id)
+                ->where('player_id', $player->id)
+                ->first();
+
+            $roundState = [
+                'round_number' => $round->round_number,
+                'started_at' => $round->started_at?->toISOString(),
+                'solved' => $roundPlayer?->solved ?? false,
+                'max_guesses_reached' => $roundPlayer
+                    ? (!$roundPlayer->solved && ($roundPlayer->guesses_used >= $room->max_guesses || $roundPlayer->seconds_taken !== null))
+                    : false,
+                'guesses_used' => $roundPlayer?->guesses_used ?? 0,
+                'score' => $roundPlayer?->score ?? 0,
+            ];
+        } elseif ($round && $round->status === 'finished') {
+            $leaderboard = [
+                'round_number' => $round->round_number,
+                'total_rounds' => $room->total_rounds,
+                'secret_code' => $round->secret_code,
+                'leaderboard' => $this->buildLeaderboard($room, $round),
+                'is_last_round' => $round->round_number >= $room->total_rounds,
+            ];
+        }
+
+        $finalStandings = $room->status === 'finished'
+            ? $this->buildFinalStandings($room)
+            : null;
 
         return Inertia::render('GrandPrix/Room', [
             'room' => [
@@ -118,29 +176,53 @@ class GrandPrixController extends Controller
             'players' => $room->players->map(fn($p) => [
                 'id' => $p->id,
                 'name' => $p->player_name,
+                'is_host' => $p->is_host,
                 'total_score' => $p->total_score,
             ]),
+            'roundState' => $roundState,
+            'leaderboard' => $leaderboard,
+            'finalStandings' => $finalStandings,
         ]);
     }
 
     public function start(string $code)
     {
-        $room = Room::where('code', $code)
-            ->where('mode', 'grand_prix')
-            ->firstOrFail();
+        $result = DB::transaction(function () use ($code) {
+            $room = Room::where('code', $code)
+                ->where('mode', 'grand_prix')
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        $playerId = session('player_id');
-        $player = $room->players->firstWhere('id', $playerId);
+            $playerId = session('player_id');
+            $player = $room->players()->where('id', $playerId)->first();
 
-        if (!$player?->is_host) {
-            return response()->json(['error' => 'Only the host can start the tournament.'], 403);
+            if (!$player?->is_host) {
+                return ['error' => 'Only the host can start the tournament.', 'status' => 403];
+            }
+
+            if ($room->status === 'finished' || $room->current_round >= $room->total_rounds) {
+                return ['error' => 'Tournament has already finished.', 'status' => 422];
+            }
+
+            if ($room->players()->count() < 2) {
+                return ['error' => 'Need at least 2 players to start.', 'status' => 422];
+            }
+
+            $currentRound = $room->currentRound();
+            if ($currentRound && $currentRound->status === 'playing') {
+                return ['error' => 'A round is already in progress.', 'status' => 422];
+            }
+
+            $round = $this->createNextRound($room);
+
+            return ['room' => $room, 'round' => $round];
+        });
+
+        if (isset($result['error'])) {
+            return response()->json(['error' => $result['error']], $result['status']);
         }
 
-        if ($room->players()->count() < 2) {
-            return response()->json(['error' => 'Need at least 2 players to start.'], 422);
-        }
-
-        $this->startNextRound($room);
+        broadcast(new RoundStarted($result['room'], $result['round']));
 
         return response()->json(['started' => true]);
     }
@@ -174,6 +256,14 @@ class GrandPrixController extends Controller
 
         if (!$round || $round->status !== 'playing') {
             return response()->json(['error' => 'Round not active.'], 422);
+        }
+
+        if (
+            $round->started_at
+            && now()->greaterThan($round->started_at->copy()->addSeconds($room->time_limit))
+        ) {
+            $this->endRound($room, $round);
+            return response()->json(['error' => 'Time limit exceeded for this round.'], 422);
         }
 
         $roundPlayer = GrandPrixRoundPlayer::firstOrCreate(
@@ -233,6 +323,10 @@ class GrandPrixController extends Controller
                 'seconds_taken' => $room->time_limit,
                 'score' => 0,
             ]);
+            $round->refresh();
+            if ($round->allPlayersFinished()) {
+                $this->endRound($room, $round);
+            }
         }
 
         return response()->json([
@@ -255,14 +349,21 @@ class GrandPrixController extends Controller
         $playerId = session('player_id');
         $player = $room->players->firstWhere('id', $playerId);
 
-        if (!$player?->is_host) {
-            return response()->json(['error' => 'Only the host can finish the round.'], 403);
+        if (!$player) {
+            return response()->json(['error' => 'You are not in this room.'], 403);
         }
 
         $round = $room->currentRound();
 
         if (!$round || $round->status !== 'playing') {
             return response()->json(['error' => 'No active round.'], 422);
+        }
+
+        $timeExpired = $round->started_at
+            && now()->greaterThanOrEqualTo($round->started_at->copy()->addSeconds($room->time_limit));
+
+        if (!$player->is_host && !$timeExpired) {
+            return response()->json(['error' => 'Only the host can finish the round early.'], 403);
         }
 
         $this->endRound($room, $round);
@@ -278,6 +379,17 @@ class GrandPrixController extends Controller
             ->firstOrFail();
 
         $round = $room->currentRound();
+
+        if (
+            $round
+            && $round->status === 'playing'
+            && $round->started_at
+            && now()->greaterThanOrEqualTo($round->started_at->copy()->addSeconds($room->time_limit))
+        ) {
+            $this->endRound($room, $round);
+            $round->refresh();
+            $room->refresh();
+        }
 
         $leaderboard = null;
         if ($round && $round->status === 'finished') {
@@ -300,6 +412,7 @@ class GrandPrixController extends Controller
             'current_round' => $room->current_round,
             'round_status' => $round?->status,
             'round_started_at' => $round?->started_at?->toISOString(),
+            'last_finished_round' => ($round && $round->status === 'finished') ? $round->round_number : null,
             'leaderboard' => $leaderboard,
             'final_standings' => $finalStandings,
             'players' => $room->players->map(fn($p) => [
@@ -311,7 +424,7 @@ class GrandPrixController extends Controller
         ]);
     }
 
-    private function startNextRound(Room $room)
+    private function createNextRound(Room $room): GrandPrixRound
     {
         $nextRoundNumber = $room->current_round + 1;
         $room->update([
@@ -319,20 +432,30 @@ class GrandPrixController extends Controller
             'current_round' => $nextRoundNumber,
         ]);
 
-        $round = GrandPrixRound::create([
+        return GrandPrixRound::create([
             'room_id' => $room->id,
             'round_number' => $nextRoundNumber,
             'secret_code' => $this->generateSecretCode(),
             'status' => 'playing',
             'started_at' => now(),
         ]);
-
-        broadcast(new RoundStarted($room, $round));
     }
 
     private function endRound(Room $room, GrandPrixRound $round): void
     {
-        $round->update(['status' => 'finished', 'finished_at' => now()]);
+        $updated = GrandPrixRound::where('id', $round->id)
+            ->where('status', 'playing')
+            ->update([
+                'status' => 'finished',
+                'finished_at' => now(),
+            ]);
+
+        if ($updated === 0) {
+            return;
+        }
+
+        $round->refresh();
+        $room->load('players');
 
         $room->players->each(function ($player) use ($round, $room) {
             $existing = GrandPrixRoundPlayer::where('round_id', $round->id)

@@ -1,4 +1,4 @@
-import './echo.js';
+ import './echo.js';
 import { createApp, h } from "vue";
 import { createInertiaApp } from "@inertiajs/vue3";
 import { ZiggyVue } from "ziggy-js";
@@ -7,6 +7,13 @@ import axios from "axios";
 
 window.axios = axios;
 window.axios.defaults.headers.common["X-Requested-With"] = "XMLHttpRequest";
+window.axios.interceptors.request.use((config) => {
+    const socketId = window.Echo?.socketId();
+    if (socketId) {
+        config.headers["X-Socket-ID"] = socketId;
+    }
+    return config;
+});
 
 createInertiaApp({
     resolve: (name) => {
