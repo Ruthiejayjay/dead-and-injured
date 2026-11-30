@@ -12,7 +12,13 @@ return new class extends Migration
      */
     public function up(): void
     {
-        DB::statement("ALTER TABLE rooms MODIFY COLUMN mode ENUM('duel', 'race', 'grand_prix') DEFAULT 'duel'");
+        if (DB::getDriverName() === 'sqlite') {
+            Schema::table('rooms', function (Blueprint $table) {
+                $table->enum('mode', ['duel', 'race', 'grand_prix'])->default('duel')->change();
+            });
+        } else {
+            DB::statement("ALTER TABLE rooms MODIFY COLUMN mode ENUM('duel', 'race', 'grand_prix') DEFAULT 'duel'");
+        }
     }
 
     /**
@@ -20,6 +26,12 @@ return new class extends Migration
      */
     public function down(): void
     {
-        DB::statement("ALTER TABLE rooms MODIFY COLUMN mode ENUM('duel', 'race') DEFAULT 'duel'");
+        if (DB::getDriverName() === 'sqlite') {
+            Schema::table('rooms', function (Blueprint $table) {
+                $table->enum('mode', ['duel', 'race'])->default('duel')->change();
+            });
+        } else {
+            DB::statement("ALTER TABLE rooms MODIFY COLUMN mode ENUM('duel', 'race') DEFAULT 'duel'");
+        }
     }
 };
