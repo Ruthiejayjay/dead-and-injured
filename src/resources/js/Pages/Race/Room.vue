@@ -172,6 +172,8 @@ onMounted(() => {
 
     if (room.value.status === "playing") startTimer();
 
+    if (!window.Echo) return;
+
     channel = window.Echo.channel(`room.${room.value.code}`);
 
     channel.listen("PlayerJoined", (e) => {
@@ -209,6 +211,6 @@ onUnmounted(() => {
     channel?.stopListening("GameStarted");
     channel?.stopListening("GuessMade");
     channel?.stopListening("GameFinished");
-    window.Echo.leaveChannel(`room.${room.value.code}`);
+    window.Echo?.leaveChannel(`room.${room.value.code}`);
 });
 </script>
