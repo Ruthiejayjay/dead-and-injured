@@ -290,6 +290,8 @@ onMounted(() => {
         startPolling()
     }
 
+    if (!window.Echo) return
+
     channel = window.Echo.channel(`room.${room.value.code}`)
 
     channel.listen('PlayerJoined', (e) => {
@@ -323,6 +325,6 @@ onUnmounted(() => {
     channel?.stopListening('RoundStarted')
     channel?.stopListening('RoundFinished')
     channel?.stopListening('TournamentFinished')
-    window.Echo.leaveChannel(`room.${room.value.code}`)
+    window.Echo?.leaveChannel(`room.${room.value.code}`)
 })
 </script>
