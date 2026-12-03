@@ -37,7 +37,7 @@
                     <div class="space-y-2">
                         <div class="flex items-start gap-3">
                             <span
-                                class="mt-0.5 w-5 h-5 rounded-full bg-[#0d7a6b] flex items-center justify-center flex-shrink-0"
+                                class="mt-0.5 w-5 h-5 rounded-full bg-[#8b1a2f] flex items-center justify-center flex-shrink-0"
                             >
                                 <svg
                                     class="w-3 h-3 text-white"
@@ -60,7 +60,7 @@
                         </div>
                         <div class="flex items-start gap-3">
                             <span
-                                class="mt-0.5 w-5 h-5 rounded-full bg-[#8b1a2f] flex items-center justify-center flex-shrink-0"
+                                class="mt-0.5 w-5 h-5 rounded-full bg-[#0d7a6b] flex items-center justify-center flex-shrink-0"
                             >
                                 <svg
                                     class="w-3 h-3 text-white"
@@ -82,6 +82,10 @@
                             </p>
                         </div>
                     </div>
+
+                    <p>
+                        Get all <strong>4 Dead</strong> to win the game.
+                    </p>
 
                     <div
                         class="bg-[#1a3a4a]/10 rounded-xl p-4 text-xs space-y-1"
